@@ -67,6 +67,12 @@ var legendSections = []legendSection{
 		{"health", "Shown only when it matters: \"reset required\" (in red) when the driver says the card is wedged or needs a reset to finish a repair."},
 		{"ecc", "Error-correcting memory mode, or \"not supported\" on cards without it."},
 	}},
+	{"SYSTEM FANS", []legendEntry{
+		{"SYSTEM FANS", "Motherboard fans from hwmon (Overview strip, and a chart at the end of Trends): rpm, PWM duty, and who sets it. Hidden when the board's sensor chip has no Linux driver loaded."},
+		{"auto / manual / full", "auto: the board firmware's fan curve. manual: software sets the duty (a fan-control daemon, for example). full: no control, full speed."},
+		{"fan names", "From lm-sensors config, e.g. a file in /etc/sensors.d with: chip \"nct6795-*\" then label fan1 \"CPU\". \"ignore fan3\" hides one. Without it, fan1, fan2, ..."},
+		{"red 0 rpm", "A fan being driven that is not turning: stalled or unplugged."},
+	}},
 	{"TRENDS", []legendEntry{
 		{"stripes", "Every card on one chart per metric as a filled area, alternating colours where cards overlap. The default for two cards."},
 		{"lines", "Every card on one chart per metric as a line. The default for three cards, where stripes already turn into a weave."},

@@ -409,3 +409,25 @@ func (m *MockCollector) WithDevices(n int) *MockCollector {
 	}
 	return m
 }
+
+// CollectSystemFans simulates a board like the ones this is tested on: two
+// CPU cooler fans on the firmware curve and four case fans driven by
+// software, following the cards' heat.
+func (m *MockCollector) CollectSystemFans() []SystemFan {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := float64(m.tick) * 0.2
+	fan := func(n int, label, control string, duty, maxRPM float64) SystemFan {
+		duty = math.Max(20, math.Min(100, duty+math.Sin(t*0.3+float64(n))*4+(m.rnd.Float64()-0.5)*2))
+		return SystemFan{Key: fmt.Sprintf("demo/fan%d", n), Label: label, RPM: maxRPM * duty / 100,
+			DutyPct: duty, Control: control}
+	}
+	return []SystemFan{
+		fan(1, "CPU 1", "auto", 33, 1500),
+		fan(2, "CPU 2", "auto", 33, 1500),
+		fan(3, "Front 1", "manual", 48, 1800),
+		fan(4, "Front 2", "manual", 48, 1800),
+		fan(5, "Front 3", "manual", 48, 1800),
+		fan(6, "Rear", "manual", 52, 1900),
+	}
+}

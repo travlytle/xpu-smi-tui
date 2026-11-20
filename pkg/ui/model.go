@@ -30,6 +30,10 @@ type Model struct {
 	gpuMap   map[int]*xpu.GPUCombined
 	topology *xpu.TopologyData
 
+	// fans are the system's own fans, with each one's RPM history by key.
+	fans       []xpu.SystemFan
+	fanHistory map[string]*xpu.Series
+
 	activeTab       components.TabType
 	selectedGPU     int
 	refreshInterval time.Duration
@@ -271,18 +275,23 @@ func (m *Model) fetchTelemetryCmd() tea.Cmd {
 			stats  map[int]*xpu.GPUStats
 			err    error
 			health map[int]xpu.DeviceHealth
+			fans   []xpu.SystemFan
 		}
 		done := make(chan result, 1)
 		go func() {
 			stats, statsErr, health := fetchAll(ctx, col, devIDs, withHealth)
-			done <- result{stats, statsErr, health}
+			var fans []xpu.SystemFan
+			if fc, ok := col.(xpu.FanCollector); ok {
+				fans = fc.CollectSystemFans()
+			}
+			done <- result{stats, statsErr, health, fans}
 		}()
 		select {
 		case r := <-done:
 			if len(r.stats) == 0 && r.err != nil {
 				return ErrorMsg{Err: r.err}
 			}
-			return DataLoadedMsg{Stats: r.stats, Health: r.health, Err: r.err}
+			return DataLoadedMsg{Stats: r.stats, Health: r.health, Fans: r.fans, Err: r.err}
 		case <-ctx.Done():
 			return ErrorMsg{Err: fmt.Errorf("collection still running after %s", timeout)}
 		}
@@ -388,6 +397,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				comb.Health = h // absent when this poll skipped the health check; keep the last
 			}
 		}
+		m.recordFans(msg.Fans)
 
 	case tea.KeyPressMsg:
 		if debugKeys {
@@ -602,6 +612,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// live history was spliced onto the simulated one as a single curve,
 			// and a failed live discovery left the demo devices in place forever.
 			m.devices, m.gpus, m.gpuMap = nil, nil, make(map[int]*xpu.GPUCombined)
+			m.fans, m.fanHistory = nil, nil
 			m.lastDataAt = time.Time{}
 			m.inFlight = true
 			mode := "LIVE hardware"
@@ -701,6 +712,7 @@ func (m *Model) render() string {
 		return clampFrame(lipgloss.JoinVertical(lipgloss.Left, header, m.viewport.View(), footer), height)
 	}
 
+	views.Fans = m.systemFans()
 	switch m.activeTab {
 	case components.TabOverview:
 		content = views.RenderOverview(m.gpus, m.selectedGPU, m.filterText, width)
@@ -933,4 +945,32 @@ func (m *Model) ramSummary() string {
 	}
 	const gib = 1 << 30
 	return fmt.Sprintf("RAM %.0f/%.0fG", float64(mem.Used())/gib, float64(mem.TotalBytes)/gib)
+}
+
+// recordFans keeps the latest system fan readings and their RPM history.
+func (m *Model) recordFans(fans []xpu.SystemFan) {
+	m.fans = fans
+	if m.fanHistory == nil {
+		m.fanHistory = map[string]*xpu.Series{}
+	}
+	for _, f := range fans {
+		h := m.fanHistory[f.Key]
+		if h == nil {
+			h = xpu.NewSeries(xpu.DefaultHistoryCapacity)
+			m.fanHistory[f.Key] = h
+		}
+		h.Add(f.RPM)
+	}
+}
+
+// systemFans is what the views draw: the fans and their histories.
+func (m *Model) systemFans() []views.SystemFan {
+	out := make([]views.SystemFan, len(m.fans))
+	for i, f := range m.fans {
+		out[i] = views.SystemFan{SystemFan: f}
+		if h := m.fanHistory[f.Key]; h != nil {
+			out[i].History = h.Values()
+		}
+	}
+	return out
 }

@@ -21,6 +21,12 @@ type Collector interface {
 	CollectTopology(ctx context.Context) (*TopologyData, error)
 }
 
+// FanCollector is a Collector that can also read the system's own fans
+// (motherboard headers), which belong to no card.
+type FanCollector interface {
+	CollectSystemFans() []SystemFan
+}
+
 // fanSampleWindow is how many recent genuine tachometer readings are kept per card
 // to median-filter the fan speed. Five samples reject the spurious highs described
 // on readFanRPM while still following a real fan ramp within a few refreshes.
@@ -64,6 +70,15 @@ type LiveCollector struct {
 	// gpuOrder is the user's chosen PCI-address order, applied to discovery
 	// results; see numbering.go.
 	gpuOrder []string
+
+	fansOnce sync.Once
+	fans     *SystemFans
+}
+
+// CollectSystemFans reads the motherboard's fans from hwmon.
+func (c *LiveCollector) CollectSystemFans() []SystemFan {
+	c.fansOnce.Do(func() { c.fans = NewSystemFans() })
+	return c.fans.Read()
 }
 
 // NewLiveCollector creates a collector for the machine's real GPUs.

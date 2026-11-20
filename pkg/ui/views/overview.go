@@ -35,6 +35,9 @@ func RenderOverview(gpus []*xpu.GPUCombined, selectedIdx int, filterText string,
 	rule := styles.SubtleText.Render(strings.Repeat("─", inner))
 
 	sections := []string{renderCardTable(gpus, selectedIdx, inner)}
+	if fans := renderSystemFansLine(inner); fans != "" {
+		sections = append(sections, "", fans)
+	}
 	if trends := renderTrendRows(gpus, selectedIdx, inner); trends != "" {
 		sections = append(sections, "", trends)
 	}

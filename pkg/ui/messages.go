@@ -33,6 +33,8 @@ type DiscoveredMsg struct {
 type DataLoadedMsg struct {
 	Stats  map[int]*xpu.GPUStats
 	Health map[int]xpu.DeviceHealth
+	// Fans are the system's own fans; nil when the collector has none.
+	Fans []xpu.SystemFan
 	// Err is a partial failure: some devices reported, some did not.
 	Err error
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.5
+
+- System fans: motherboard fans from hwmon, as a strip on Overview and a chart at the end of Trends, with rpm, duty and whether the firmware curve or software is setting them. Names come from lm-sensors config. The exporter adds `xpu_system_fan_rpm` and `xpu_system_fan_duty_percent`.
+
 ## 0.2.4
 
 - Trends charts keep at least 8 plot rows and grow to fill tall terminals; when they do not all fit, the view scrolls instead of flattening them.

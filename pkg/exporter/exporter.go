@@ -59,6 +59,8 @@ type Exporter struct {
 	throttled   *prometheus.GaugeVec
 	barBytes    *prometheus.GaugeVec
 	resetReq    *prometheus.GaugeVec
+	sysFanRPM   *prometheus.GaugeVec
+	sysFanDuty  *prometheus.GaugeVec
 }
 
 // New builds an Exporter and registers its metrics with reg.
@@ -189,13 +191,22 @@ func New(col xpu.Collector, interval time.Duration, reg prometheus.Registerer) *
 			Namespace: ns, Name: "gpu_reset_required",
 			Help: "1 if the driver reports the card needs a reset (wedged, or to finish a repair).",
 		}, labels),
+
+		sysFanRPM: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: ns, Name: "system_fan_rpm",
+			Help: "Motherboard fan speed from hwmon. name is from lm-sensors config when set.",
+		}, []string{"fan", "name"}),
+		sysFanDuty: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: ns, Name: "system_fan_duty_percent",
+			Help: "Motherboard fan PWM duty. control is auto (firmware curve), manual (software) or full.",
+		}, []string{"fan", "name", "control"}),
 	}
 
 	reg.MustRegister(
 		e.info, e.up, e.idle, e.busy, e.computeBusy, e.power, e.powerCap,
 		e.memUsed, e.memHost, e.memEstimate, e.memTotal, e.temp, e.tempCrit, e.fanRPM, e.pcie,
 		e.clock, e.clockReq, e.clockMax, e.bandwidth, e.pcieWidth, e.pcieSpeed, e.throttled,
-		e.barBytes, e.resetReq,
+		e.barBytes, e.resetReq, e.sysFanRPM, e.sysFanDuty,
 	)
 	return e
 }
@@ -259,6 +270,7 @@ func shortModel(name string) string {
 }
 
 func (e *Exporter) poll(ctx context.Context) {
+	e.pollSystemFans()
 	e.mu.Lock()
 	devices := e.devices
 	e.mu.Unlock()
@@ -500,4 +512,22 @@ func b2f(b bool) float64 {
 		return 1
 	}
 	return 0
+}
+
+// pollSystemFans publishes the motherboard's fans, when the collector reads
+// them. The vectors are rebuilt each poll so a renamed or vanished fan does
+// not leave a stale series behind.
+func (e *Exporter) pollSystemFans() {
+	fc, ok := e.col.(xpu.FanCollector)
+	if !ok {
+		return
+	}
+	e.sysFanRPM.Reset()
+	e.sysFanDuty.Reset()
+	for _, f := range fc.CollectSystemFans() {
+		e.sysFanRPM.WithLabelValues(f.Key, f.Label).Set(f.RPM)
+		if f.DutyPct >= 0 {
+			e.sysFanDuty.WithLabelValues(f.Key, f.Label, f.Control).Set(f.DutyPct)
+		}
+	}
 }

@@ -19,6 +19,15 @@ import (
 // entirely -- and trend is a peripheral signal, not the thing an operator opens
 // the tool to read.
 func RenderTrends(gpus []*xpu.GPUCombined, selectedIdx int, width int, height int) string {
+	out := renderCardTrends(gpus, selectedIdx, width, height)
+	if len(gpus) > 0 && len(Fans) > 0 {
+		perCard := len(gpus) > 1 && (selectedIdx < 0 || selectedIdx >= len(gpus)) && StyleFor(len(gpus)) == StylePerCard
+		out = lipgloss.JoinVertical(lipgloss.Left, out, "", renderSystemFansChart(max(width-6, 30), perCard))
+	}
+	return out
+}
+
+func renderCardTrends(gpus []*xpu.GPUCombined, selectedIdx int, width int, height int) string {
 	boxWidth := width - 6
 	if boxWidth < 30 {
 		boxWidth = 30
