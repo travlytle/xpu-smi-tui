@@ -3,6 +3,7 @@
 ## 0.2.5
 
 - System fans: motherboard fans from hwmon, as a strip on Overview and a chart at the end of Trends, with rpm, duty and whether the firmware curve or software is setting them. Names come from lm-sensors config. The exporter adds `xpu_system_fan_rpm` and `xpu_system_fan_duty_percent`.
+- Updated: bubbletea 2.2.0, lipgloss 2.1.1, bubbles 2.2.2, x/ansi 0.12.0; Level Zero headers 1.36.0.
 
 ## 0.2.4
 
