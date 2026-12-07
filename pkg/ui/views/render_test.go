@@ -41,12 +41,12 @@ func createSampleData() ([]*xpu.GPUCombined, []xpu.ProcessInfo, *xpu.TopologyDat
 func TestRenderTrends(t *testing.T) {
 	gpus, _, _ := createSampleData()
 
-	single := RenderTrends(gpus, 0, 120, 35)
+	single := RenderTrends(gpus, 0, 120, 35, nil)
 	if !strings.Contains(single, "Power Draw") {
 		t.Errorf("Trends (single GPU) missing power chart")
 	}
 
-	dual := RenderTrends(gpus, -1, 120, 35)
+	dual := RenderTrends(gpus, -1, 120, 35, nil)
 	if !strings.Contains(dual, "GPU 0") || !strings.Contains(dual, "GPU 1") {
 		t.Errorf("Trends (overlaid) should legend both GPUs")
 	}
@@ -54,7 +54,7 @@ func TestRenderTrends(t *testing.T) {
 
 func TestRenderOverview(t *testing.T) {
 	gpus, _, _ := createSampleData()
-	out := RenderOverview(gpus, 0, "", 150)
+	out := RenderOverview(gpus, 0, "", 150, nil)
 
 	// Every operator question should be answerable from this one view.
 	for _, want := range []string{"BUSY", "POWER W", "VRAM", "USED", "FREE", "WORKLOAD", "LAST 60s",
@@ -69,7 +69,7 @@ func TestRenderOverviewFilters(t *testing.T) {
 	gpus, _, _ := createSampleData()
 
 	// Filtering matches the model name, not just the binary.
-	out := RenderOverview(gpus, 0, "flash", 150)
+	out := RenderOverview(gpus, 0, "flash", 150, nil)
 	if strings.Contains(out, "Qwen3.8-27B-Q4_K_M") {
 		t.Error("filter did not exclude the non-matching workload")
 	}
@@ -77,7 +77,7 @@ func TestRenderOverviewFilters(t *testing.T) {
 		t.Error("filter dropped the workload whose model matches")
 	}
 
-	if out := RenderOverview(gpus, 0, "nothing-like-this", 150); !strings.Contains(out, "No workloads matching") {
+	if out := RenderOverview(gpus, 0, "nothing-like-this", 150, nil); !strings.Contains(out, "No workloads matching") {
 		t.Error("an empty filter result should say so")
 	}
 }
@@ -149,7 +149,7 @@ func TestDetailKeepsAllRowsWithoutData(t *testing.T) {
 // overview must not present it as spill anywhere.
 func TestOverviewDoesNotClaimSpill(t *testing.T) {
 	gpus, _, _ := createSampleData()
-	out := strings.ToLower(RenderOverview(gpus, 0, "", 200))
+	out := strings.ToLower(RenderOverview(gpus, 0, "", 200, nil))
 	if strings.Contains(out, "spill") {
 		t.Error("overview still reports spill, which fdinfo cannot measure")
 	}
@@ -305,7 +305,7 @@ func TestOverviewShowsUnattributedMemory(t *testing.T) {
 	}
 
 	g.Stats.ClientsComplete = false
-	out := RenderOverview(gpus, 0, "", 180)
+	out := RenderOverview(gpus, 0, "", 180, nil)
 	if !strings.Contains(out, "255M") || !strings.Contains(out, "hidden without sudo") {
 		t.Errorf("without sudo the row should show the gap and say processes are hidden:\n%s", out)
 	}
@@ -317,12 +317,12 @@ func TestOverviewShowsUnattributedMemory(t *testing.T) {
 	for _, card := range gpus {
 		card.Stats.ClientsComplete = true
 	}
-	if out := RenderOverview(gpus, 0, "", 180); strings.Contains(out, "hidden without sudo") {
+	if out := RenderOverview(gpus, 0, "", 180, nil); strings.Contains(out, "hidden without sudo") {
 		t.Errorf("with every process visible the row must not claim any are hidden:\n%s", out)
 	}
 
 	// The row matches no name, so a filter hides it.
-	if out := RenderOverview(gpus, 0, "flash", 180); strings.Contains(out, "other:") {
+	if out := RenderOverview(gpus, 0, "flash", 180, nil); strings.Contains(out, "other:") {
 		t.Errorf("filtered output should not include the unattributed row:\n%s", out)
 	}
 }
@@ -348,7 +348,7 @@ func TestOtherRowAlwaysPresent(t *testing.T) {
 	for _, g := range gpus {
 		g.Stats.MemoryUsedMiB = 0 // nothing unattributed
 	}
-	out := RenderOverview(gpus, 0, "", 180)
+	out := RenderOverview(gpus, 0, "", 180, nil)
 	if got := strings.Count(out, "other:"); got != len(gpus) {
 		t.Errorf("expected an other row for each of %d cards, got %d:\n%s", len(gpus), got, out)
 	}
@@ -389,7 +389,7 @@ func TestDetailOmitsAServersStrayClientOnAnotherCard(t *testing.T) {
 func TestOverviewMarksAnIdleCard(t *testing.T) {
 	gpus, _, _ := createSampleData()
 	gpus[1].Stats.Idle = true
-	out := stripANSIViews(RenderOverview(gpus, -1, "", 170))
+	out := stripANSIViews(RenderOverview(gpus, -1, "", 170, nil))
 	lines := strings.Split(out, "\n")
 	var zz int
 	for _, l := range lines {
@@ -429,7 +429,7 @@ func TestOverviewShowsZeroForAParkedClock(t *testing.T) {
 	gpus[0].Stats.FrequencyMHz = 2800
 	gpus[0].Stats.Sysfs.GTs[0].Freq.ActMHz = 0
 	gpus[0].Stats.Sysfs.GTs[0].Idle.BusyPercent = 0
-	out := stripANSIViews(RenderOverview(gpus, -1, "", 170))
+	out := stripANSIViews(RenderOverview(gpus, -1, "", 170, nil))
 	if !strings.Contains(out, "   0/2800") {
 		t.Error("parked card's clock is not shown as 0")
 	}
@@ -444,13 +444,13 @@ func TestOverviewMemoryTrafficIsARate(t *testing.T) {
 	gpus, _, _ := createSampleData()
 	gpus[0].Stats.TrafficUnavailable = false
 	gpus[0].Stats.MemoryReadKBps, gpus[0].Stats.MemoryWriteKBps = 7.5*1024, 1.4*1024
-	out := stripANSIViews(RenderOverview(gpus, -1, "", 170))
+	out := stripANSIViews(RenderOverview(gpus, -1, "", 170, nil))
 	if !strings.Contains(out, "7.5M/1.4M") {
 		t.Errorf("memory traffic cell missing; want 7.5M/1.4M in:\n%s", out)
 	}
 	// The percent of peak sits beside it, as its own column.
 	gpus[0].Stats.MemoryBandwidthPercent = 31
-	out = stripANSIViews(RenderOverview(gpus, -1, "", 170))
+	out = stripANSIViews(RenderOverview(gpus, -1, "", 170, nil))
 	if !strings.Contains(out, "BW %") || !strings.Contains(out, " 31%") {
 		t.Errorf("percent-of-peak column missing or wrong; want header BW %% and a 31%% cell in:\n%s", out)
 	}
@@ -460,7 +460,7 @@ func TestOverviewMemoryTrafficIsARate(t *testing.T) {
 // columns they label, so "VRAM" is said once over USED/FREE/rd/wr/BW %.
 func TestOverviewGroupHeadings(t *testing.T) {
 	gpus, _, _ := createSampleData()
-	out := stripANSIViews(RenderOverview(gpus, -1, "", 170))
+	out := stripANSIViews(RenderOverview(gpus, -1, "", 170, nil))
 	lines := strings.Split(out, "\n")
 	var groups, headers string
 	for i, l := range lines {
@@ -487,7 +487,7 @@ func TestOverviewGroupHeadings(t *testing.T) {
 		t.Errorf("THERMAL heading at col %d, CORE header at col %d", col(groups, "THERMAL"), col(headers, "CORE"))
 	}
 	// A narrow terminal that drops every memory column drops the heading too.
-	narrow := stripANSIViews(RenderOverview(gpus, -1, "", 60))
+	narrow := stripANSIViews(RenderOverview(gpus, -1, "", 60, nil))
 	if strings.Contains(narrow, "HOST") {
 		t.Error("HOST heading shown with its only column dropped")
 	}
@@ -498,7 +498,7 @@ func TestOverviewGroupHeadings(t *testing.T) {
 func TestOverviewAndDetailShowSpilledMemory(t *testing.T) {
 	gpus, _, topo := createSampleData()
 	gpus[0].Stats.HostBackedBytes = 1900 << 20
-	out := stripANSIViews(RenderOverview(gpus, -1, "", 170))
+	out := stripANSIViews(RenderOverview(gpus, -1, "", 170, nil))
 	if !strings.Contains(out, "+1.9G") {
 		t.Error("spilled memory not shown beside USED")
 	}
@@ -507,7 +507,7 @@ func TestOverviewAndDetailShowSpilledMemory(t *testing.T) {
 		t.Error("Detail has no spilled line")
 	}
 	gpus[1].Stats.HostBackedBytes = 100 << 20 // below the threshold: just the baseline
-	out = stripANSIViews(RenderOverview(gpus, -1, "", 170))
+	out = stripANSIViews(RenderOverview(gpus, -1, "", 170, nil))
 	if strings.Count(out, "+1.9G") != 1 || strings.Contains(out, "+100M") {
 		t.Error("a sub-threshold figure was flagged")
 	}
@@ -519,5 +519,25 @@ func TestFanScale(t *testing.T) {
 	}
 	if got := fanScale([]float64{900}, []float64{3579}); got <= 3579 || got != 4000 {
 		t.Errorf("peak 3579 across two cards: %v, want 4000", got)
+	}
+}
+
+func TestRenderViewsIncludeSystemFansParameter(t *testing.T) {
+	gpus, _, _ := createSampleData()
+	fans := []SystemFan{
+		{
+			SystemFan: xpu.SystemFan{Key: "nct6795/fan1", Label: "CPU", RPM: 1050, DutyPct: 42, Control: "auto"},
+			History:   []float64{980, 1010, 1050},
+		},
+	}
+
+	over := stripANSIViews(RenderOverview(gpus, 0, "", 150, fans))
+	if !strings.Contains(over, "SYSTEM FANS") || !strings.Contains(over, "CPU") || !strings.Contains(over, "1050 rpm") {
+		t.Errorf("overview missing explicit system fans:\n%s", over)
+	}
+
+	trends := stripANSIViews(RenderTrends(gpus, -1, 140, 50, fans))
+	if !strings.Contains(trends, "System Fans") || !strings.Contains(trends, "CPU") {
+		t.Errorf("trends missing explicit system fans chart:\n%s", trends)
 	}
 }

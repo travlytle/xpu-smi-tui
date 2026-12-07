@@ -6,6 +6,7 @@ const DefaultHistoryCapacity = 60
 
 // Series holds a rolling fixed-size window of float64 data points
 type Series struct {
+	mu       sync.RWMutex
 	capacity int
 	data     []float64
 }
@@ -21,20 +22,27 @@ func NewSeries(capacity int) *Series {
 }
 
 func (s *Series) Add(val float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if len(s.data) >= s.capacity {
-		s.data = append(s.data[1:], val)
-	} else {
-		s.data = append(s.data, val)
+		copy(s.data, s.data[1:])
+		s.data[len(s.data)-1] = val
+		return
 	}
+	s.data = append(s.data, val)
 }
 
 func (s *Series) Values() []float64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := make([]float64, len(s.data))
 	copy(out, s.data)
 	return out
 }
 
 func (s *Series) Latest() float64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if len(s.data) == 0 {
 		return 0
 	}
@@ -42,6 +50,8 @@ func (s *Series) Latest() float64 {
 }
 
 func (s *Series) MinMaxAvg() (min float64, max float64, avg float64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if len(s.data) == 0 {
 		return 0, 0, 0
 	}
@@ -63,7 +73,6 @@ func (s *Series) MinMaxAvg() (min float64, max float64, avg float64) {
 
 // MetricHistory holds multiple series for a single GPU
 type MetricHistory struct {
-	mu         sync.RWMutex
 	PowerW     *Series
 	CoreTemp   *Series
 	MemoryTemp *Series
@@ -93,8 +102,6 @@ func (h *MetricHistory) Record(stats GPUStats) {
 	if stats.Idle {
 		return // carried-over values are not a new sample
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
 
 	h.PowerW.Add(stats.PowerW)
 	h.CoreTemp.Add(stats.CoreTempC)

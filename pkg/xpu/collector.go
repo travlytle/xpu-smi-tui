@@ -9,8 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Collector retrieves hardware specifications and real-time stats.
@@ -436,14 +437,14 @@ func (c *LiveCollector) readFanRPM(pciBdf string) (filtered float64, raw float64
 		return 0, 0, false
 	}
 
-	// Try reading via raw syscall (up to 3 attempts; transient zero reads are a
+	// Try reading via direct open/read (up to 3 attempts; transient zero reads are a
 	// known EAGAIN sampling-window artifact on this hwmon, so retry on zero too)
 	for attempt := 0; attempt < 3; attempt++ {
-		fd, err := syscall.Open(match, syscall.O_RDONLY, 0)
+		fd, err := unix.Open(match, unix.O_RDONLY|unix.O_CLOEXEC, 0)
 		if err == nil {
 			buf := make([]byte, 32)
-			n, rerr := syscall.Read(fd, buf)
-			syscall.Close(fd)
+			n, rerr := unix.Read(fd, buf)
+			_ = unix.Close(fd)
 			if rerr == nil && n > 0 {
 				val := strings.TrimSpace(string(buf[:n]))
 				rpm, parseErr := strconv.ParseFloat(val, 64)

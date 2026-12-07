@@ -2,12 +2,13 @@
 // text exposition format, for a standalone always-on binary (cmd/xpu-exporter)
 // rather than the interactive TUI.
 //
-// It deliberately covers only what the Overview table shows -- one row per
-// card. Per-workload metrics (PID, model, port) were left out: Prometheus
-// series are meant to be long-lived, and a label built from a PID or a model
-// name churns constantly as processes come and go, which is exactly the
-// "unbounded label cardinality" mistake Prometheus's own docs warn against.
-// That data stays where it already works well -- interactively, in the TUI.
+// It covers what the Overview table shows -- one row per card -- plus a bounded
+// per-card workload gauge (xpu_gpu_workload_vram_bytes{device, workload}) using
+// only the model name. Per-process PID and port labels are still left out:
+// Prometheus series are meant to be long-lived, and a label built from a PID
+// churns constantly as processes come and go, which is the "unbounded label
+// cardinality" mistake Prometheus's own docs warn against. Vanished workloads
+// are deleted from the gauge vector once a model unloads.
 package exporter
 
 import (
@@ -35,42 +36,55 @@ type Exporter struct {
 	mu      sync.Mutex
 	devices []xpu.DeviceInfo
 
-	info        *prometheus.GaugeVec
-	up          *prometheus.GaugeVec
-	idle        *prometheus.GaugeVec
-	busy        *prometheus.GaugeVec
-	computeBusy *prometheus.GaugeVec
-	power       *prometheus.GaugeVec
-	powerCap    *prometheus.GaugeVec
-	memUsed     *prometheus.GaugeVec
-	memHost     *prometheus.GaugeVec
-	memEstimate *prometheus.GaugeVec
-	memTotal    *prometheus.GaugeVec
-	temp        *prometheus.GaugeVec
-	tempCrit    *prometheus.GaugeVec
-	fanRPM      *prometheus.GaugeVec
-	pcie        *prometheus.GaugeVec
-	clock       *prometheus.GaugeVec
-	clockReq    *prometheus.GaugeVec
-	clockMax    *prometheus.GaugeVec
-	bandwidth   *prometheus.GaugeVec
-	pcieWidth   *prometheus.GaugeVec
-	pcieSpeed   *prometheus.GaugeVec
-	throttled   *prometheus.GaugeVec
-	barBytes    *prometheus.GaugeVec
-	resetReq    *prometheus.GaugeVec
-	sysFanRPM   *prometheus.GaugeVec
-	sysFanDuty  *prometheus.GaugeVec
+	info             *prometheus.GaugeVec
+	up               *prometheus.GaugeVec
+	idle             *prometheus.GaugeVec
+	busy             *prometheus.GaugeVec
+	computeBusy      *prometheus.GaugeVec
+	power            *prometheus.GaugeVec
+	powerCap         *prometheus.GaugeVec
+	memUsed          *prometheus.GaugeVec
+	memHost          *prometheus.GaugeVec
+	memEstimate      *prometheus.GaugeVec
+	memTotal         *prometheus.GaugeVec
+	temp             *prometheus.GaugeVec
+	tempCrit         *prometheus.GaugeVec
+	fanRPM           *prometheus.GaugeVec
+	pcie             *prometheus.GaugeVec
+	clock            *prometheus.GaugeVec
+	clockReq         *prometheus.GaugeVec
+	clockMax         *prometheus.GaugeVec
+	bandwidth        *prometheus.GaugeVec
+	pcieWidth        *prometheus.GaugeVec
+	pcieSpeed        *prometheus.GaugeVec
+	throttled        *prometheus.GaugeVec
+	barBytes         *prometheus.GaugeVec
+	resetReq         *prometheus.GaugeVec
+	workloadVRAM     *prometheus.GaugeVec
+	sysFanRPM        *prometheus.GaugeVec
+	sysFanDuty       *prometheus.GaugeVec
+	activeWorkloads  map[string]map[string]struct{}
+	activeSysFanRPM  map[sysFanRPMKey]struct{}
+	activeSysFanDuty map[sysFanDutyKey]struct{}
 }
+
+type sysFanRPMKey struct{ key, label string }
+type sysFanDutyKey struct{ key, label, control string }
 
 // New builds an Exporter and registers its metrics with reg.
 func New(col xpu.Collector, interval time.Duration, reg prometheus.Registerer) *Exporter {
+	if interval <= 0 {
+		interval = time.Second
+	}
 	const ns = "xpu"
 	labels := []string{"device"}
 
 	e := &Exporter{
-		col:      col,
-		interval: interval,
+		col:              col,
+		interval:         interval,
+		activeWorkloads:  make(map[string]map[string]struct{}),
+		activeSysFanRPM:  make(map[sysFanRPMKey]struct{}),
+		activeSysFanDuty: make(map[sysFanDutyKey]struct{}),
 
 		info: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Namespace: ns, Name: "gpu_info",
@@ -192,6 +206,11 @@ func New(col xpu.Collector, interval time.Duration, reg prometheus.Registerer) *
 			Help: "1 if the driver reports the card needs a reset (wedged, or to finish a repair).",
 		}, labels),
 
+		workloadVRAM: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: ns, Name: "gpu_workload_vram_bytes",
+			Help: "VRAM held on this card by a named model server, from /proc fdinfo. Uses only the model name (no PID or port) and clears on unload; covers multi-card splits and servers outside any orchestrator.",
+		}, []string{"device", "workload"}),
+
 		sysFanRPM: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Namespace: ns, Name: "system_fan_rpm",
 			Help: "Motherboard fan speed from hwmon. name is from lm-sensors config when set.",
@@ -206,7 +225,7 @@ func New(col xpu.Collector, interval time.Duration, reg prometheus.Registerer) *
 		e.info, e.up, e.idle, e.busy, e.computeBusy, e.power, e.powerCap,
 		e.memUsed, e.memHost, e.memEstimate, e.memTotal, e.temp, e.tempCrit, e.fanRPM, e.pcie,
 		e.clock, e.clockReq, e.clockMax, e.bandwidth, e.pcieWidth, e.pcieSpeed, e.throttled,
-		e.barBytes, e.resetReq, e.sysFanRPM, e.sysFanDuty,
+		e.barBytes, e.resetReq, e.workloadVRAM, e.sysFanRPM, e.sysFanDuty,
 	)
 	return e
 }
@@ -319,6 +338,8 @@ func (e *Exporter) poll(ctx context.Context) {
 		return
 	}
 
+	workloads := cardWorkloads(ids, byID, stats)
+
 	for _, id := range ids {
 		dev := deviceLabel(byID[id].GPUNumber())
 		s, ok := stats[id]
@@ -336,6 +357,7 @@ func (e *Exporter) poll(ctx context.Context) {
 			continue
 		}
 		e.idle.WithLabelValues(dev).Set(0)
+		e.updateWorkloads(dev, workloads[dev])
 		// A series is only written when there is a measurement behind it. An
 		// unknown value used to be written as 0, which Grafana draws as a
 		// healthy idle line -- indistinguishable from the real thing.
@@ -514,20 +536,110 @@ func b2f(b bool) float64 {
 	return 0
 }
 
+// updateWorkloads updates xpu_gpu_workload_vram_bytes for one active card and
+// deletes series for models that are no longer loaded on that card.
+func (e *Exporter) updateWorkloads(dev string, cur map[string]int64) {
+	for w := range e.activeWorkloads[dev] {
+		if _, ok := cur[w]; !ok {
+			e.workloadVRAM.DeleteLabelValues(dev, w)
+		}
+	}
+	next := make(map[string]struct{}, len(cur))
+	for w, bytes := range cur {
+		e.workloadVRAM.WithLabelValues(dev, w).Set(float64(bytes))
+		next[w] = struct{}{}
+	}
+	e.activeWorkloads[dev] = next
+}
+
+// cardWorkloads extracts per-card named model-server VRAM footprints from fdinfo,
+// matching pkg/ui/views.collectWorkloads: stray clients (<64 MiB when the same PID
+// holds more elsewhere) are ignored, multi-process servers sharing (model, port) on
+// one card take the max instead of summing shared allocations, and distinct servers
+// for the same model on one card sum.
+func cardWorkloads(ids []int, byID map[int]xpu.DeviceInfo, stats map[int]*xpu.GPUStats) map[string]map[string]int64 {
+	const strayClientBytes = 64 << 20
+	best := make(map[int]int64)
+	for _, id := range ids {
+		s := stats[id]
+		if s == nil || s.Idle || s.Fdinfo == nil {
+			continue
+		}
+		for _, p := range s.Fdinfo.Processes {
+			if p.Memory.VramBytes > best[p.PID] {
+				best[p.PID] = p.Memory.VramBytes
+			}
+		}
+	}
+
+	type serverKey struct {
+		model, port string
+		pid         int // set only when port is empty so distinct servers stay separate
+	}
+	out := make(map[string]map[string]int64)
+	for _, id := range ids {
+		s := stats[id]
+		if s == nil || s.Idle || s.Fdinfo == nil {
+			continue
+		}
+		dev := deviceLabel(byID[id].GPUNumber())
+		merged := make(map[serverKey]int64)
+		for _, p := range s.Fdinfo.Processes {
+			if p.Model == "" || p.Memory.VramBytes <= 0 {
+				continue
+			}
+			if p.Memory.VramBytes < strayClientBytes && best[p.PID] > p.Memory.VramBytes {
+				continue
+			}
+			k := serverKey{model: p.Model, port: p.Port}
+			if p.Port == "" {
+				k.pid = p.PID
+			}
+			if p.Memory.VramBytes > merged[k] {
+				merged[k] = p.Memory.VramBytes
+			}
+		}
+		if len(merged) == 0 {
+			continue
+		}
+		byModel := make(map[string]int64)
+		for k, vram := range merged {
+			byModel[k.model] += vram
+		}
+		out[dev] = byModel
+	}
+	return out
+}
+
 // pollSystemFans publishes the motherboard's fans, when the collector reads
-// them. The vectors are rebuilt each poll so a renamed or vanished fan does
-// not leave a stale series behind.
+// them. Series are updated in place and only vanished/relabelled series are
+// removed afterward, avoiding a scrape window where Reset clears all fans.
 func (e *Exporter) pollSystemFans() {
 	fc, ok := e.col.(xpu.FanCollector)
 	if !ok {
 		return
 	}
-	e.sysFanRPM.Reset()
-	e.sysFanDuty.Reset()
-	for _, f := range fc.CollectSystemFans() {
+	fans := fc.CollectSystemFans()
+	nextRPM := make(map[sysFanRPMKey]struct{}, len(fans))
+	nextDuty := make(map[sysFanDutyKey]struct{}, len(fans))
+	for _, f := range fans {
 		e.sysFanRPM.WithLabelValues(f.Key, f.Label).Set(f.RPM)
+		nextRPM[sysFanRPMKey{key: f.Key, label: f.Label}] = struct{}{}
 		if f.DutyPct >= 0 {
 			e.sysFanDuty.WithLabelValues(f.Key, f.Label, f.Control).Set(f.DutyPct)
+			nextDuty[sysFanDutyKey{key: f.Key, label: f.Label, control: f.Control}] = struct{}{}
 		}
 	}
+	for k := range e.activeSysFanRPM {
+		if _, ok := nextRPM[k]; !ok {
+			e.sysFanRPM.DeleteLabelValues(k.key, k.label)
+		}
+	}
+	for k := range e.activeSysFanDuty {
+		if _, ok := nextDuty[k]; !ok {
+			e.sysFanDuty.DeleteLabelValues(k.key, k.label, k.control)
+		}
+	}
+	e.activeSysFanRPM = nextRPM
+	e.activeSysFanDuty = nextDuty
 }

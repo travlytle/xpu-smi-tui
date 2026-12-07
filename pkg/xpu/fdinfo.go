@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -443,9 +444,9 @@ func (c *FdinfoCollector) engineUtil(bdf string, engines map[string]engineCounte
 				// i915: engine-time nanoseconds against wall-clock time. Both
 				// the counter and the interval are summed across the class's
 				// instances, so capacity divides it back to a per-engine share.
-				dBusy := int64(cur.busyNs) - int64(before.busyNs)
 				dWall := now.Sub(prev.at).Nanoseconds()
-				if dBusy >= 0 && dWall > 0 {
+				if cur.busyNs >= before.busyNs && dWall > 0 {
+					dBusy := cur.busyNs - before.busyNs
 					capacity := float64(cur.capacity)
 					if capacity < 1 {
 						capacity = 1
@@ -454,10 +455,10 @@ func (c *FdinfoCollector) engineUtil(bdf string, engines map[string]engineCounte
 					util.Valid = true
 				}
 			} else if before, ok := prev.engines[name]; ok {
-				dCycles := int64(cur.cycles) - int64(before.cycles)
-				dTotal := int64(cur.total) - int64(before.total)
 				// A client exiting can make the summed cycles go backwards.
-				if dCycles >= 0 && dTotal > 0 {
+				if cur.cycles >= before.cycles && cur.total > before.total {
+					dCycles := cur.cycles - before.cycles
+					dTotal := cur.total - before.total
 					capacity := float64(cur.capacity)
 					if capacity < 1 {
 						capacity = 1
@@ -510,7 +511,7 @@ func parseServerArgs(args []string) (model, port string) {
 		}
 
 		switch key {
-		case "-m", "--model":
+		case "-m", "--model", "--native":
 			if model == "" && value != "" {
 				model = modelName(value)
 			}
@@ -527,11 +528,15 @@ func parseServerArgs(args []string) (model, port string) {
 	return model, port
 }
 
+var ggufShardRe = regexp.MustCompile(`-[0-9]{5}-of-[0-9]{5}$`)
+
 // modelName shortens a model path to something that fits in a table cell:
-// "/models/Qwen3.8-27B-Q4_K_M.gguf" becomes "Qwen3.8-27B-Q4_K_M".
+// "/models/Qwen3.8-27B-Q4_K_M.gguf" becomes "Qwen3.8-27B-Q4_K_M", and
+// sharded names like "...-00001-of-00002.gguf" strip the shard suffix.
 func modelName(path string) string {
 	name := filepath.Base(strings.TrimRight(path, "/"))
-	return strings.TrimSuffix(name, ".gguf")
+	name = strings.TrimSuffix(name, ".gguf")
+	return ggufShardRe.ReplaceAllString(name, "")
 }
 
 // serverIdentity finds the model and port for a process, looking at its parents

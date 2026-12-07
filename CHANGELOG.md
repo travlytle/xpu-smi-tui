@@ -2,8 +2,10 @@
 
 ## 0.2.5
 
-- System fans: motherboard fans from hwmon, as a strip on Overview and a chart at the end of Trends, with rpm, duty and whether the firmware curve or software is setting them. Names come from lm-sensors config. The exporter adds `xpu_system_fan_rpm` and `xpu_system_fan_duty_percent`.
-- Updated: bubbletea 2.2.0, lipgloss 2.1.1, bubbles 2.2.2, x/ansi 0.12.0; Level Zero headers 1.36.0.
+- System fans: motherboard fans from hwmon, as a strip on Overview and a chart at the end of Trends, with rpm, duty and whether the firmware curve or software is setting them. Names come from lm-sensors config. The exporter adds `xpu_system_fan_rpm` and `xpu_system_fan_duty_percent`, and the Grafana dashboard adds System fans RPM and PWM duty panels.
+- Loaded workloads in exporter & Grafana: `xpu_gpu_workload_vram_bytes{device, workload}` reports active model-server VRAM per card (no PID/port labels, clears on unload), with a Loaded models panel in `packaging/grafana/xpu-gpu.json`; fdinfo also strips GGUF shard suffixes and recognises the `--native` model flag.
+- Reliability & hardening: `xpu-exporter` adds `-v`/`--version`, HTTP server timeouts, interval validation, coordinated graceful shutdown, and race-free system fan gauge reconciliation; hardened CGo Sysman serialization/bounds checking, private collector debug log files, race-tested ring buffers, and removed mutable global view state.
+- Updated: bubbletea 2.2.0, lipgloss 2.1.1, bubbles 2.2.2, x/ansi 0.12.0, ultraviolet (2026-12-04); Level Zero headers 1.36.0; Go 1.27.4 toolchain.
 
 ## 0.2.4
 

@@ -37,7 +37,7 @@ func (t TempSensor) IsVramChannel() bool {
 type GTFreq struct {
 	CurMHz  float64 // current requested
 	ActMHz  float64 // actual; reads 0 during a c6 idle window, which is expected
-	MinMHz  float64 // active floor (writable, and managed by the gpu-thermal daemon)
+	MinMHz  float64 // active floor (writable)
 	MaxMHz  float64 // active ceiling (writable)
 	RpnMHz  float64 // hardware minimum
 	Rp0MHz  float64 // hardware maximum

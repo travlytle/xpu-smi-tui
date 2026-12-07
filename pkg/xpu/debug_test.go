@@ -18,6 +18,9 @@ func TestPhaseLogsStartAndDone(t *testing.T) {
 
 	oldEnabled, oldPath, oldOnce, oldFile := debugCollector, collectorDebugLogPath, collectorLogOnce, collectorLogFile
 	t.Cleanup(func() {
+		if collectorLogFile != nil {
+			_ = collectorLogFile.Close()
+		}
 		debugCollector, collectorDebugLogPath, collectorLogOnce, collectorLogFile = oldEnabled, oldPath, oldOnce, oldFile
 	})
 	debugCollector = true
@@ -69,6 +72,9 @@ func TestPhaseIsSilentByDefault(t *testing.T) {
 
 	oldEnabled, oldPath, oldOnce, oldFile := debugCollector, collectorDebugLogPath, collectorLogOnce, collectorLogFile
 	t.Cleanup(func() {
+		if collectorLogFile != nil {
+			_ = collectorLogFile.Close()
+		}
 		debugCollector, collectorDebugLogPath, collectorLogOnce, collectorLogFile = oldEnabled, oldPath, oldOnce, oldFile
 	})
 	debugCollector = false
@@ -81,5 +87,38 @@ func TestPhaseIsSilentByDefault(t *testing.T) {
 
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("a log file was created while debugging was off")
+	}
+}
+
+func TestCollectorDebugDefaultUsesPrivateTempFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+
+	oldEnabled, oldOnce, oldFile := debugCollector, collectorLogOnce, collectorLogFile
+	t.Cleanup(func() {
+		if collectorLogFile != nil {
+			_ = collectorLogFile.Close()
+		}
+		debugCollector, collectorLogOnce, collectorLogFile = oldEnabled, oldOnce, oldFile
+	})
+	debugCollector = true
+	collectorLogOnce = &sync.Once{}
+	collectorLogFile = nil
+
+	phase("probe")()
+
+	if collectorLogFile == nil {
+		t.Fatal("expected a temp debug log file to be created")
+	}
+	name := collectorLogFile.Name()
+	if filepath.Dir(name) != dir || !strings.HasPrefix(filepath.Base(name), "xpu-smi-tui-collector-") {
+		t.Errorf("unexpected temp log path %q", name)
+	}
+	st, err := os.Stat(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := st.Mode().Perm(); perm != 0o600 {
+		t.Errorf("temp log permissions = %o, want 0600", perm)
 	}
 }

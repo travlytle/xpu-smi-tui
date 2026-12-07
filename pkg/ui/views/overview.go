@@ -19,7 +19,7 @@ import (
 // It answers the five operator questions without a keystroke -- is the card
 // working, how hard, is it limited, how much VRAM is left, what is using it --
 // which previously took three dashboard modes and three tabs.
-func RenderOverview(gpus []*xpu.GPUCombined, selectedIdx int, filterText string, width int) string {
+func RenderOverview(gpus []*xpu.GPUCombined, selectedIdx int, filterText string, width int, fans []SystemFan) string {
 	if len(gpus) == 0 {
 		return styles.CardStyle.Width(width - 4).Render(
 			styles.MutedText.Render("No Intel GPUs detected."))
@@ -35,8 +35,8 @@ func RenderOverview(gpus []*xpu.GPUCombined, selectedIdx int, filterText string,
 	rule := styles.SubtleText.Render(strings.Repeat("─", inner))
 
 	sections := []string{renderCardTable(gpus, selectedIdx, inner)}
-	if fans := renderSystemFansLine(inner); fans != "" {
-		sections = append(sections, "", fans)
+	if fansLine := renderSystemFansLine(fans, inner); fansLine != "" {
+		sections = append(sections, "", fansLine)
 	}
 	if trends := renderTrendRows(gpus, selectedIdx, inner); trends != "" {
 		sections = append(sections, "", trends)

@@ -40,16 +40,16 @@ int sm_init(void) {
 	if (ndevs >= 0) return ndevs;
 	void *h = dlopen("libze_loader.so.1", RTLD_NOW | RTLD_LOCAL);
 	if (!h) return -1000;
-#define SM_LOAD(name) if (!(f_##name = (__typeof__(&name))dlsym(h, #name))) return -1001;
+#define SM_LOAD(name) do { if (!(f_##name = (__typeof__(&name))dlsym(h, #name))) { dlclose(h); return -1001; } } while (0);
 	SM_FUNCS(SM_LOAD)
 
 	ze_result_t r = f_zesInit(0);
-	if (r) return -(int)r;
+	if (r) { dlclose(h); return -(int)r; }
 	uint32_t nd = 0;
-	if ((r = f_zesDriverGet(&nd, NULL)) || nd == 0) return r ? -(int)r : 0;
+	if ((r = f_zesDriverGet(&nd, NULL)) || nd == 0) { dlclose(h); return r ? -(int)r : 0; }
 	zes_driver_handle_t drivers[SM_MAX];
 	if (nd > SM_MAX) nd = SM_MAX;
-	if ((r = f_zesDriverGet(&nd, drivers))) return -(int)r;
+	if ((r = f_zesDriverGet(&nd, drivers))) { dlclose(h); return -(int)r; }
 
 	int count = 0;
 	for (uint32_t i = 0; i < nd && count < SM_MAX; i++) {
@@ -83,6 +83,7 @@ int sm_init(void) {
 			{
 				uint32_t nf = SM_MAX; zes_firmware_handle_t fw[SM_MAX];
 				if (!f_zesDeviceEnumFirmwares(d->dev, &nf, fw)) {
+					if (nf > SM_MAX) nf = SM_MAX;
 					for (uint32_t k = 0; k < nf; k++) {
 						zes_firmware_properties_t fp = {.stype = ZES_STRUCTURE_TYPE_FIRMWARE_PROPERTIES};
 						if (f_zesFirmwareGetProperties(fw[k], &fp)) continue;
@@ -113,7 +114,10 @@ int sm_init(void) {
 			}
 
 			uint32_t c = SM_MAX;
-			if (!f_zesDeviceEnumMemoryModules(d->dev, &c, d->mem)) d->nmem = c;
+			if (!f_zesDeviceEnumMemoryModules(d->dev, &c, d->mem)) {
+				if (c > SM_MAX) c = SM_MAX;
+				d->nmem = (int)c;
+			}
 			d->info.mem_type = d->info.mem_bus_width = d->info.mem_channels = -1;
 			if (d->nmem > 0) {
 				zes_mem_properties_t mp = {.stype = ZES_STRUCTURE_TYPE_MEM_PROPERTIES};
@@ -126,7 +130,8 @@ int sm_init(void) {
 
 			c = SM_MAX;
 			if (!f_zesDeviceEnumTemperatureSensors(d->dev, &c, d->temp)) {
-				d->ntemp = c;
+				if (c > SM_MAX) c = SM_MAX;
+				d->ntemp = (int)c;
 				for (int k = 0; k < d->ntemp; k++) {
 					zes_temp_properties_t tp = {.stype = ZES_STRUCTURE_TYPE_TEMP_PROPERTIES};
 					d->temp_type[k] = f_zesTemperatureGetProperties(d->temp[k], &tp) ? -1 : (int)tp.type;
@@ -134,7 +139,8 @@ int sm_init(void) {
 			}
 			c = SM_MAX;
 			if (!f_zesDeviceEnumPowerDomains(d->dev, &c, d->power)) {
-				d->npower = c;
+				if (c > SM_MAX) c = SM_MAX;
+				d->npower = (int)c;
 				for (int k = 0; k < d->npower; k++) {
 					zes_power_ext_properties_t ext = {.stype = ZES_STRUCTURE_TYPE_POWER_EXT_PROPERTIES};
 					zes_power_properties_t pr = {.stype = ZES_STRUCTURE_TYPE_POWER_PROPERTIES, .pNext = &ext};
@@ -143,7 +149,8 @@ int sm_init(void) {
 			}
 			c = SM_MAX;
 			if (!f_zesDeviceEnumFrequencyDomains(d->dev, &c, d->freq)) {
-				d->nfreq = c;
+				if (c > SM_MAX) c = SM_MAX;
+				d->nfreq = (int)c;
 				for (int k = 0; k < d->nfreq; k++) {
 					zes_freq_properties_t fp = {.stype = ZES_STRUCTURE_TYPE_FREQ_PROPERTIES};
 					d->freq_type[k] = f_zesFrequencyGetProperties(d->freq[k], &fp) ? -1 : (int)fp.type;
@@ -174,7 +181,7 @@ int sm_device_sample(int i, sm_sample *out) {
 		if (!f_zesMemoryGetState(d->mem[k], &st)) {
 			out->have_mem = 1; out->mem_size += st.size; out->mem_free += st.free; got = 1;
 		}
-		zes_mem_bandwidth_t bw;
+		zes_mem_bandwidth_t bw = {0};
 		if (!f_zesMemoryGetBandwidth(d->mem[k], &bw)) {
 			out->have_bw = 1; out->bw_read += bw.readCounter; out->bw_write += bw.writeCounter;
 			out->bw_max += bw.maxBandwidth; out->bw_ts = bw.timestamp; got = 1;
@@ -188,7 +195,7 @@ int sm_device_sample(int i, sm_sample *out) {
 		}
 	}
 	for (int k = 0; k < d->npower && out->npower < SM_MAX; k++) {
-		zes_power_energy_counter_t e;
+		zes_power_energy_counter_t e = {0};
 		if (!f_zesPowerGetEnergyCounter(d->power[k], &e)) {
 			out->power[out->npower].domain = d->power_domain[k];
 			out->power[out->npower].energy_uj = e.energy;
@@ -203,7 +210,7 @@ int sm_device_sample(int i, sm_sample *out) {
 			out->freq[out->nfreq++].request = s.request; got = 1;
 		}
 	}
-	zes_pci_stats_t ps;
+	zes_pci_stats_t ps = {0};
 	if (!f_zesDevicePciGetStats(d->dev, &ps)) {
 		out->have_pci = 1; out->pci_rx = ps.rxCounter; out->pci_tx = ps.txCounter;
 		out->pci_ts = ps.timestamp; got = 1;

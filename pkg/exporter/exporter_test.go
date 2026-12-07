@@ -77,7 +77,7 @@ func TestExporterPollPopulatesCoreMetrics(t *testing.T) {
 }
 
 // The percent-vs-fraction distinction is easy to get backwards, and the
-// homelab dashboard convention (Grafana's percentunit panel unit) depends on
+// Grafana dashboard convention (Grafana's percentunit panel unit) depends on
 // it: these must be 0-1, not 0-100.
 func TestExporterRatiosAreFractionsNotPercent(t *testing.T) {
 	reg := prometheus.NewRegistry()
@@ -579,4 +579,207 @@ func (c *spillingCollector) CollectStats(ctx context.Context, ids []int) (map[in
 		s.HostBackedBytes = 1900 << 20
 	}
 	return stats, err
+}
+
+func gatherWorkloads(t *testing.T, reg *prometheus.Registry) map[string]map[string]float64 {
+	t.Helper()
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make(map[string]map[string]float64)
+	for _, f := range families {
+		if f.GetName() != "xpu_gpu_workload_vram_bytes" {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			var dev, workload string
+			for _, l := range m.GetLabel() {
+				switch l.GetName() {
+				case "device":
+					dev = l.GetValue()
+				case "workload":
+					workload = l.GetValue()
+				}
+			}
+			if out[dev] == nil {
+				out[dev] = make(map[string]float64)
+			}
+			out[dev][workload] = m.GetGauge().GetValue()
+		}
+	}
+	return out
+}
+
+func TestExporterExportsTwoCardModelWorkload(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	col := &workloadCollector{
+		MockCollector: xpu.NewMockCollector(),
+		procs: map[int][]xpu.DrmProcess{
+			0: {
+				{PID: 5000, Command: "llama-server", Model: "Qwen4-35B-A3B-Q8_0", Port: "6399", Memory: xpu.ProcessGPUMemory{VramBytes: 21 << 30}},
+				{PID: 6000, Command: "llama-server", Model: "StrayModel", Port: "6400", Memory: xpu.ProcessGPUMemory{VramBytes: 20 << 30}},
+			},
+			1: {
+				{PID: 5000, Command: "llama-server", Model: "Qwen4-35B-A3B-Q8_0", Port: "6399", Memory: xpu.ProcessGPUMemory{VramBytes: 22 << 30}},
+				// Stray client opened by PID 6000 on the other card (<64 MiB while holding 20 GiB on card 0).
+				{PID: 6000, Command: "llama-server", Model: "StrayModel", Port: "6400", Memory: xpu.ProcessGPUMemory{VramBytes: 2 << 20}},
+			},
+		},
+	}
+	e := New(col, time.Second, reg)
+	ctx := context.Background()
+	e.discover(ctx)
+	e.poll(ctx)
+
+	got := gatherWorkloads(t, reg)
+	if v := got["0"]["Qwen4-35B-A3B-Q8_0"]; v != float64(21<<30) {
+		t.Errorf("dev 0 Qwen4 = %v, want %v", v, float64(21<<30))
+	}
+	if v := got["1"]["Qwen4-35B-A3B-Q8_0"]; v != float64(22<<30) {
+		t.Errorf("dev 1 Qwen4 = %v, want %v", v, float64(22<<30))
+	}
+	if v := got["0"]["StrayModel"]; v != float64(20<<30) {
+		t.Errorf("dev 0 StrayModel = %v, want %v", v, float64(20<<30))
+	}
+	if _, ok := got["1"]["StrayModel"]; ok {
+		t.Errorf("dev 1 StrayModel exported despite being a <64 MiB stray client")
+	}
+
+	// Unloading the servers clears the workload series on active cards.
+	col.procs = map[int][]xpu.DrmProcess{0: nil, 1: nil}
+	e.poll(ctx)
+	got = gatherWorkloads(t, reg)
+	if len(got) != 0 {
+		t.Errorf("expected cleared workload series after unload, got %v", got)
+	}
+}
+
+func TestExporterWorkloadMergesMultiProcessServerAndSkipsUnnamed(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	col := &workloadCollector{
+		MockCollector: xpu.NewMockCollector(),
+		procs: map[int][]xpu.DrmProcess{
+			0: {
+				{PID: 100, Command: "vllm", Model: "Qwen3.8-27B-GPTQ", Port: "8000", Memory: xpu.ProcessGPUMemory{VramBytes: 24 << 30}},
+				{PID: 101, Command: "VLLM::EngineCore", Model: "Qwen3.8-27B-GPTQ", Port: "8000", Memory: xpu.ProcessGPUMemory{VramBytes: 22 << 30}},
+				{PID: 200, Command: "gnome-shell", Model: "", Memory: xpu.ProcessGPUMemory{VramBytes: 512 << 20}},
+			},
+			1: {
+				{PID: 300, Command: "llama-server", Model: "Qwen3.8-Flash-Next", Port: "6100", Memory: xpu.ProcessGPUMemory{VramBytes: 20 << 30}},
+			},
+		},
+	}
+	e := New(col, time.Second, reg)
+	ctx := context.Background()
+	e.discover(ctx)
+	e.poll(ctx)
+
+	got := gatherWorkloads(t, reg)
+	if v := got["0"]["Qwen3.8-27B-GPTQ"]; v != float64(24<<30) {
+		t.Errorf("merged vLLM VRAM = %v, want max %v (not summed)", v, float64(24<<30))
+	}
+	if _, ok := got["0"][""]; ok {
+		t.Errorf("unnamed process exported under empty workload label")
+	}
+	if v := got["1"]["Qwen3.8-Flash-Next"]; v != float64(20<<30) {
+		t.Errorf("dev 1 Qwen3.8-Flash-Next = %v, want %v", v, float64(20<<30))
+	}
+
+	// While a card is Idle (suspended), its last workload series must be retained.
+	col.idle = map[int]bool{1: true}
+	col.procs[1] = nil
+	e.poll(ctx)
+	got = gatherWorkloads(t, reg)
+	if v := got["1"]["Qwen3.8-Flash-Next"]; v != float64(20<<30) {
+		t.Errorf("idle card workload = %v, want retained %v", v, float64(20<<30))
+	}
+}
+
+type workloadCollector struct {
+	*xpu.MockCollector
+	procs map[int][]xpu.DrmProcess
+	idle  map[int]bool
+}
+
+func (w *workloadCollector) CollectStats(ctx context.Context, ids []int) (map[int]*xpu.GPUStats, error) {
+	stats, err := w.MockCollector.CollectStats(ctx, ids)
+	for _, id := range ids {
+		s := stats[id]
+		if s == nil {
+			continue
+		}
+		if w.idle[id] {
+			s.Idle = true
+		}
+		if s.Fdinfo == nil {
+			s.Fdinfo = &xpu.FdinfoStats{Available: true}
+		}
+		s.Fdinfo.Processes = w.procs[id]
+	}
+	return stats, err
+}
+
+type fanCollector struct {
+	*xpu.MockCollector
+	fans []xpu.SystemFan
+}
+
+func (f *fanCollector) CollectSystemFans() []xpu.SystemFan { return f.fans }
+
+func TestExporterReconcilesSystemFansWithoutResetRace(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	col := &fanCollector{
+		MockCollector: xpu.NewMockCollector(),
+		fans: []xpu.SystemFan{
+			{Key: "nct6795/fan1", Label: "CPU", RPM: 900, DutyPct: 40, Control: "auto"},
+			{Key: "nct6795/fan2", Label: "Rear", RPM: 600, DutyPct: 30, Control: "manual"},
+		},
+	}
+	e := New(col, 0, reg)
+	if e.interval != time.Second {
+		t.Fatalf("interval = %s, want default 1s", e.interval)
+	}
+
+	e.pollSystemFans()
+	rpm := gather(t, reg, "fan")
+	if v := rpm["xpu_system_fan_rpm"]["nct6795/fan1"]; v != 900 {
+		t.Errorf("fan1 rpm = %v, want 900", v)
+	}
+	if v := rpm["xpu_system_fan_duty_percent"]["nct6795/fan2"]; v != 30 {
+		t.Errorf("fan2 duty = %v, want 30", v)
+	}
+
+	// Update fan1 control mode, remove fan2. Old fan1 control series and fan2
+	// must both be removed without losing fan1 RPM.
+	col.fans = []xpu.SystemFan{
+		{Key: "nct6795/fan1", Label: "CPU", RPM: 1200, DutyPct: 55, Control: "manual"},
+	}
+	e.pollSystemFans()
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpmCount, dutyCount := 0, 0
+	var gotControl string
+	for _, fam := range families {
+		switch fam.GetName() {
+		case "xpu_system_fan_rpm":
+			rpmCount = len(fam.GetMetric())
+			if v := fam.GetMetric()[0].GetGauge().GetValue(); v != 1200 {
+				t.Errorf("updated fan1 rpm = %v, want 1200", v)
+			}
+		case "xpu_system_fan_duty_percent":
+			dutyCount = len(fam.GetMetric())
+			for _, l := range fam.GetMetric()[0].GetLabel() {
+				if l.GetName() == "control" {
+					gotControl = l.GetValue()
+				}
+			}
+		}
+	}
+	if rpmCount != 1 || dutyCount != 1 || gotControl != "manual" {
+		t.Errorf("got rpmCount=%d dutyCount=%d control=%q, want 1/1/manual", rpmCount, dutyCount, gotControl)
+	}
 }

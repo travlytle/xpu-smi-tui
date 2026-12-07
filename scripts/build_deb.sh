@@ -27,7 +27,7 @@ mkdir -p "${BUILD_ROOT}/usr/share/doc/${APP_NAME}"
 echo "==> Compiling optimized binary..."
 (cd "${SCRIPT_DIR}" && go build -ldflags="-s -w -X main.AppVersion=${VERSION}" -o "${BUILD_ROOT}/usr/bin/${APP_NAME}" .)
 chmod 755 "${BUILD_ROOT}/usr/bin/${APP_NAME}"
-(cd "${SCRIPT_DIR}" && go build -ldflags="-s -w" -o "${BUILD_ROOT}/usr/bin/xpu-exporter" ./cmd/xpu-exporter)
+(cd "${SCRIPT_DIR}" && go build -ldflags="-s -w -X main.AppVersion=${VERSION}" -o "${BUILD_ROOT}/usr/bin/xpu-exporter" ./cmd/xpu-exporter)
 chmod 755 "${BUILD_ROOT}/usr/bin/xpu-exporter"
 
 # Exporter service (enable per user: systemctl enable --now xpu-exporter@<user>)

@@ -14,14 +14,20 @@ import (
 	"sync"
 )
 
+// shimMu serialises every call into shim.c, which keeps process-wide static
+// state (devs and ndevs).
+var shimMu sync.Mutex
+
 // Sysman is an initialised Level Zero Sysman session.
 type Sysman struct {
-	mu      sync.Mutex // the shim keeps static state; serialise every call
 	devices []Device
 }
 
 // Open initialises Sysman and enumerates devices.
 func Open() (*Sysman, error) {
+	shimMu.Lock()
+	defer shimMu.Unlock()
+
 	n := int(C.sm_init())
 	switch {
 	case n == -1000:
@@ -62,8 +68,8 @@ func (s *Sysman) Devices() []Device { return append([]Device(nil), s.devices...)
 
 // Sample reads every supported group on one device.
 func (s *Sysman) Sample(index int) (Sample, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	shimMu.Lock()
+	defer shimMu.Unlock()
 
 	var raw C.sm_sample
 	if rc := C.sm_device_sample(C.int(index), &raw); rc != 0 {

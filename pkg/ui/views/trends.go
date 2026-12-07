@@ -18,11 +18,11 @@ import (
 // because charts are expensive in rows -- five of them filled a 50-row terminal
 // entirely -- and trend is a peripheral signal, not the thing an operator opens
 // the tool to read.
-func RenderTrends(gpus []*xpu.GPUCombined, selectedIdx int, width int, height int) string {
+func RenderTrends(gpus []*xpu.GPUCombined, selectedIdx int, width int, height int, fans []SystemFan) string {
 	out := renderCardTrends(gpus, selectedIdx, width, height)
-	if len(gpus) > 0 && len(Fans) > 0 {
+	if len(gpus) > 0 && len(fans) > 0 {
 		perCard := len(gpus) > 1 && (selectedIdx < 0 || selectedIdx >= len(gpus)) && StyleFor(len(gpus)) == StylePerCard
-		out = lipgloss.JoinVertical(lipgloss.Left, out, "", renderSystemFansChart(max(width-6, 30), perCard))
+		out = lipgloss.JoinVertical(lipgloss.Left, out, "", renderSystemFansChart(fans, max(width-6, 30), perCard))
 	}
 	return out
 }

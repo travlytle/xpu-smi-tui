@@ -30,10 +30,10 @@ func TestAllLiveViewsFitAllWidths(t *testing.T) {
 	gpus, _, topo := createSampleData()
 	for _, w := range []int{60, 80, 100, 120, 150, 200} {
 		checks := map[string]string{
-			"overview":    RenderOverview(gpus, 0, "", w),
+			"overview":    RenderOverview(gpus, 0, "", w, nil),
 			"detail":      RenderDetail(gpus[0], topo, w, 60),
-			"trends":      RenderTrends(gpus, 0, w, 50),
-			"trends-dual": RenderTrends(gpus, -1, w, 50),
+			"trends":      RenderTrends(gpus, 0, w, 50, nil),
+			"trends-dual": RenderTrends(gpus, -1, w, 50, nil),
 			"legend":      RenderLegend(w, 40),
 			"help":        RenderHelp(w, 40),
 		}
@@ -110,7 +110,7 @@ func TestWorkloadMergeDoesNotDoubleCount(t *testing.T) {
 	if len(got) != 1 || got[0].proc.Memory.VramBytes != 23<<30 {
 		t.Errorf("merged = %+v, want one row of 23 GiB", got)
 	}
-	out := stripANSIViews(RenderOverview(gpus, 0, "", 160))
+	out := stripANSIViews(RenderOverview(gpus, 0, "", 160, nil))
 	for _, l := range strings.Split(out, "\n") {
 		if strings.Contains(l, ":8000") && (strings.Contains(l, "144%") || strings.Contains(l, "161%")) {
 			t.Errorf("share over 100%%: %s", strings.TrimSpace(l))
@@ -149,7 +149,7 @@ func TestTrendsMemoryChartUsesSensorLimit(t *testing.T) {
 	if MemTempScale(gpus[0]) != 105 {
 		t.Skip("fixture does not publish a 105 crit")
 	}
-	out := stripANSIViews(RenderTrends(gpus, 0, 160, 60))
+	out := stripANSIViews(RenderTrends(gpus, 0, 160, 60, nil))
 	if strings.Contains(out, " 95.0 °C") || strings.Contains(out, "95 °C┤") {
 		t.Errorf("memory chart still scaled to 95:\n%s", out)
 	}
@@ -219,11 +219,11 @@ func TestThreeCardsRenderEverywhere(t *testing.T) {
 		t.Fatalf("mock produced %d cards", len(gpus))
 	}
 	for _, w := range []int{80, 120, 160} {
-		over := RenderOverview(gpus, -1, "", w)
+		over := RenderOverview(gpus, -1, "", w, nil)
 		if c := strings.Count(stripANSIViews(over), "  :60"); c < 3 {
 			t.Errorf("width %d: overview lists %d workloads for 3 cards", w, c)
 		}
-		trends := RenderTrends(gpus, -1, w, 50)
+		trends := RenderTrends(gpus, -1, w, 50, nil)
 		for _, id := range []string{"GPU 0", "GPU 1", "GPU 2"} {
 			if !strings.Contains(stripANSIViews(trends), id) {
 				t.Errorf("width %d: Trends omits %s with all cards selected", w, id)
@@ -242,7 +242,7 @@ func TestThreeCardsRenderEverywhere(t *testing.T) {
 func TestManyCardsShareOneSetOfCharts(t *testing.T) {
 	gpus := nCards(t, 8)
 	for _, w := range []int{80, 120, 160} {
-		out := RenderTrends(gpus, -1, w, 60)
+		out := RenderTrends(gpus, -1, w, 60, nil)
 		plain := stripANSIViews(out)
 		if c := strings.Count(plain, "Power Draw"); c != 1 {
 			t.Errorf("width %d: %d power charts for 8 cards, want 1", w, c)
@@ -288,7 +288,7 @@ func TestTrendsStyleByCardCount(t *testing.T) {
 	for _, st := range []TrendsStyle{StyleStripes, StyleLines, StylePerCard} {
 		Style = st
 		for _, n := range []int{2, 3, 6} {
-			out := RenderTrends(nCards(t, n), -1, 160, 60)
+			out := RenderTrends(nCards(t, n), -1, 160, 60, nil)
 			if c := strings.Count(stripANSIViews(out), "Power Draw"); c != 1 {
 				t.Errorf("%v, %d cards: %d power charts, want 1", st, n, c)
 			}

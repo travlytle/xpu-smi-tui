@@ -541,10 +541,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.viewport.GotoBottom()
 
 		case "]":
-			m.cycleCard(1)
+			if cmd := m.cycleCard(1); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
 
 		case "[":
-			m.cycleCard(-1)
+			if cmd := m.cycleCard(-1); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
 
 		case "b":
 			if m.activeTab == components.TabDetail {
@@ -557,11 +561,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case " ":
 			m.isPaused = !m.isPaused
 			if m.isPaused {
-				m.statusMsg = "Polling paused"
+				cmds = append(cmds, m.setStatus("Polling paused", 2*time.Second))
 			} else {
-				m.statusMsg = "Polling resumed"
+				cmds = append(cmds, m.setStatus("Polling resumed", 2*time.Second))
 			}
-			cmds = append(cmds, m.clearStatusCmd(2*time.Second))
 
 		case "t":
 			t := styles.NextTheme()
@@ -588,8 +591,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, m.setStatus(msg, 2*time.Second))
 
 		case "r":
-			m.statusMsg = "Refreshing telemetry..."
-			cmds = append(cmds, m.fetchTelemetryCmd(), m.clearStatusCmd(2*time.Second))
+			cmds = append(cmds, m.setStatus("Refreshing telemetry...", 2*time.Second))
+			if !m.inFlight {
+				m.inFlight = true
+				if len(m.devices) == 0 {
+					cmds = append(cmds, m.discoverAndFetchCmd())
+				} else {
+					cmds = append(cmds, m.fetchTelemetryCmd())
+				}
+			}
 
 		// Bidirectional, and it steps rather than cycling through a fixed list,
 		// so a custom --interval is no longer discarded on the first keypress.
@@ -712,14 +722,14 @@ func (m *Model) render() string {
 		return clampFrame(lipgloss.JoinVertical(lipgloss.Left, header, m.viewport.View(), footer), height)
 	}
 
-	views.Fans = m.systemFans()
+	fans := m.systemFans()
 	switch m.activeTab {
 	case components.TabOverview:
-		content = views.RenderOverview(m.gpus, m.selectedGPU, m.filterText, width)
+		content = views.RenderOverview(m.gpus, m.selectedGPU, m.filterText, width, fans)
 	case components.TabDetail:
 		content = views.RenderDetailAmong(selectedG, m.gpus, m.topology, width, contentH)
 	case components.TabTrends:
-		content = views.RenderTrends(m.gpus, m.selectedGPU, width, contentH)
+		content = views.RenderTrends(m.gpus, m.selectedGPU, width, contentH, fans)
 	}
 
 	// Scroll whatever is taller than the space available, rather than cutting it
@@ -816,14 +826,14 @@ func clampFrame(frame string, height int) string {
 // Detail renders one card and clamps "Both" to card 0, so leaving that state in
 // the cycle meant two of every three presses produced no visible change: -1 and
 // 0 both display card 0.
-func (m *Model) cycleCard(delta int) {
+func (m *Model) cycleCard(delta int) tea.Cmd {
 	n := len(m.gpus)
 	if n == 0 {
-		return
+		return nil
 	}
 	if n == 1 {
 		m.selectedGPU = 0
-		return
+		return nil
 	}
 
 	if m.activeTab == components.TabDetail {
@@ -842,10 +852,9 @@ func (m *Model) cycleCard(delta int) {
 	}
 
 	if m.selectedGPU < 0 {
-		m.statusMsg = "Showing all cards"
-	} else {
-		m.statusMsg = fmt.Sprintf("Card %d (%s)", m.selectedGPU, m.gpus[m.selectedGPU].Info.DeviceName)
+		return m.setStatus("Showing all cards", 2*time.Second)
 	}
+	return m.setStatus(fmt.Sprintf("Card %d (%s)", m.selectedGPU, m.gpus[m.selectedGPU].Info.DeviceName), 2*time.Second)
 }
 
 // isEscape reports whether a key should be treated as Escape. Inside an

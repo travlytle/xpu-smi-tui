@@ -3,7 +3,6 @@ package xpu
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -37,23 +36,28 @@ var (
 	collectorLogMu   sync.Mutex
 )
 
-// collectorDebugLogPath is fixed, not generated, so it can be pointed at
-// without first getting a message out of the running program -- unlike the
-// UI's own key-debug log, nothing in this package can put a path on screen.
-// A var, not a plain function, so a test can point it at a scratch file
-// instead of overwriting whatever a real run left in the temp directory.
-var collectorDebugLogPath = func() string {
-	return filepath.Join(os.TempDir(), "xpu-smi-tui-collector.log")
-}
+// collectorDebugLogPath is empty by default so logCollector uses a private
+// os.CreateTemp file (mode 0600, O_EXCL) instead of a predictable path in /tmp
+// vulnerable to symlink pre-creation. Tests override it to point at a scratch
+// file in t.TempDir().
+var collectorDebugLogPath = func() string { return "" }
 
 // logCollector appends one timestamped line when XPU_TUI_DEBUG_COLLECTOR is
-// set. Truncates the log at first use so it covers only the current run.
+// set. Opens a new log at first use so it covers only the current run.
 func logCollector(format string, args ...any) {
 	if !debugCollector {
 		return
 	}
 	collectorLogOnce.Do(func() {
-		f, err := os.Create(collectorDebugLogPath())
+		var (
+			f   *os.File
+			err error
+		)
+		if p := collectorDebugLogPath(); p != "" {
+			f, err = os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		} else {
+			f, err = os.CreateTemp("", "xpu-smi-tui-collector-*.log")
+		}
 		if err != nil {
 			return
 		}

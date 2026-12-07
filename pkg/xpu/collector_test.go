@@ -6,9 +6,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func readFanRawSyscall(pciBdf string) float64 {
@@ -19,11 +20,11 @@ func readFanRawSyscall(pciBdf string) float64 {
 
 	// Retry on transient zero reads (EAGAIN sampling window)
 	for attempt := 0; attempt < 3; attempt++ {
-		fd, err := syscall.Open(matches[0], syscall.O_RDONLY, 0)
+		fd, err := unix.Open(matches[0], unix.O_RDONLY|unix.O_CLOEXEC, 0)
 		if err == nil {
 			buf := make([]byte, 32)
-			n, rerr := syscall.Read(fd, buf)
-			syscall.Close(fd)
+			n, rerr := unix.Read(fd, buf)
+			_ = unix.Close(fd)
 			if rerr == nil && n > 0 {
 				val := strings.TrimSpace(string(buf[:n]))
 				rpm, perr := strconv.ParseFloat(val, 64)

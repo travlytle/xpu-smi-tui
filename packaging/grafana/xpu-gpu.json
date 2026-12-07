@@ -18,15 +18,7 @@
     "to": "now"
   },
   "refresh": "30s",
-  "links": [
-    {
-      "icon": "home",
-      "tags": [],
-      "title": "Home",
-      "type": "link",
-      "url": "/d/home/home"
-    }
-  ],
+  "links": [],
   "annotations": {
     "list": []
   },
@@ -789,6 +781,146 @@
       "interval": "1s"
     },
     {
+      "id": 303,
+      "type": "table",
+      "title": "Loaded models",
+      "description": "Active model servers detected per GPU from /proc fdinfo (covers single-card, multi-card splits, llama.cpp, vLLM, and standalone runs).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 21
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "nothing loaded",
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false,
+            "minWidth": 60
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "GPU"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Card"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "VRAM"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        },
+        "sortBy": [
+          {
+            "displayName": "GPU",
+            "desc": false
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "max by (device, model, workload) (xpu_gpu_workload_vram_bytes{device=~\"$device\"} * on(device) group_left(model) xpu_gpu_info)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "device": "GPU",
+              "model": "Card",
+              "workload": "Model",
+              "Value": "VRAM"
+            },
+            "indexByName": {
+              "device": 0,
+              "model": 1,
+              "workload": 2,
+              "Value": 3
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": 91,
       "type": "row",
       "title": "Thermal & power",
@@ -797,7 +929,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 21
+        "y": 28
       },
       "panels": []
     },
@@ -814,7 +946,7 @@
         "h": 10,
         "w": 12,
         "x": 0,
-        "y": 22
+        "y": 29
       },
       "targets": [
         {
@@ -969,7 +1101,7 @@
         "h": 10,
         "w": 12,
         "x": 12,
-        "y": 22
+        "y": 29
       },
       "targets": [
         {
@@ -1164,7 +1296,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 32
+        "y": 39
       },
       "panels": [
         {
@@ -1180,7 +1312,7 @@
             "h": 8,
             "w": 8,
             "x": 0,
-            "y": 33
+            "y": 40
           },
           "fieldConfig": {
             "defaults": {
@@ -1349,7 +1481,7 @@
             "h": 14,
             "w": 24,
             "x": 0,
-            "y": 41
+            "y": 48
           },
           "fieldConfig": {
             "defaults": {
@@ -1502,7 +1634,7 @@
             "h": 10,
             "w": 8,
             "x": 0,
-            "y": 55
+            "y": 62
           },
           "fieldConfig": {
             "defaults": {
@@ -1637,7 +1769,7 @@
             "h": 10,
             "w": 8,
             "x": 8,
-            "y": 55
+            "y": 62
           },
           "fieldConfig": {
             "defaults": {
@@ -1824,7 +1956,7 @@
             "h": 10,
             "w": 8,
             "x": 16,
-            "y": 55
+            "y": 62
           },
           "fieldConfig": {
             "defaults": {
@@ -1958,7 +2090,7 @@
             "h": 10,
             "w": 12,
             "x": 0,
-            "y": 65
+            "y": 72
           },
           "fieldConfig": {
             "defaults": {
@@ -2114,7 +2246,7 @@
             "h": 10,
             "w": 12,
             "x": 12,
-            "y": 65
+            "y": 72
           },
           "fieldConfig": {
             "defaults": {
@@ -2254,7 +2386,7 @@
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 75
+            "y": 82
           },
           "repeat": "device",
           "repeatDirection": "v",
@@ -2395,7 +2527,7 @@
             "h": 4,
             "w": 24,
             "x": 0,
-            "y": 85
+            "y": 92
           },
           "fieldConfig": {
             "defaults": {
@@ -2489,7 +2621,7 @@
             "h": 6,
             "w": 24,
             "x": 0,
-            "y": 89
+            "y": 96
           },
           "fieldConfig": {
             "defaults": {
@@ -2685,6 +2817,183 @@
               }
             }
           ]
+        },
+        {
+          "id": 411,
+          "type": "timeseries",
+          "title": "System fans (RPM)",
+          "description": "Motherboard fan speeds from hwmon (names from lm-sensors config when set).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 102
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "rotrpm",
+              "decimals": 0,
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "none",
+                "showPoints": "never",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "stacking": {
+                  "mode": "none",
+                  "group": "A"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                },
+                "lineStyle": {
+                  "fill": "solid"
+                }
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "last",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "refId": "A",
+              "expr": "max_over_time(xpu_system_fan_rpm[$__interval])",
+              "legendFormat": "{{name}}",
+              "range": true,
+              "instant": false,
+              "format": "time_series"
+            }
+          ],
+          "interval": "1s"
+        },
+        {
+          "id": 412,
+          "type": "timeseries",
+          "title": "System fans (PWM duty)",
+          "description": "Motherboard fan PWM duty (0-100 %) and control mode (auto = firmware curve, manual = software, full = 100 %).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 102
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "decimals": 0,
+              "min": 0,
+              "max": 100,
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "drawStyle": "line",
+                "lineInterpolation": "linear",
+                "lineWidth": 2,
+                "fillOpacity": 10,
+                "gradientMode": "none",
+                "showPoints": "never",
+                "pointSize": 4,
+                "spanNulls": false,
+                "axisPlacement": "auto",
+                "axisSoftMin": 0,
+                "stacking": {
+                  "mode": "none",
+                  "group": "A"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                },
+                "lineStyle": {
+                  "fill": "solid"
+                }
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "transparent",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "last",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "refId": "A",
+              "expr": "max_over_time(xpu_system_fan_duty_percent[$__interval])",
+              "legendFormat": "{{name}} ({{control}})",
+              "range": true,
+              "instant": false,
+              "format": "time_series"
+            }
+          ],
+          "interval": "1s"
         }
       ]
     }

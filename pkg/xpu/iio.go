@@ -20,7 +20,7 @@ import (
 // xpu-smi has no PCIe counters for the Arc Pro A40 (i915). The host side has
 // them: on Skylake-X each PCIe root stack has a free-running IIO PMU
 // (uncore_iio_free_running_N) counting the bytes crossing it. A card sitting
-// alone behind a stack -- as each of the three here does -- is measured
+// alone behind a stack -- as each discrete card typically does -- is measured
 // exactly by its stack's counters.
 //
 // Validated against ground truth (tools/pcie-copy-bench moving a known number

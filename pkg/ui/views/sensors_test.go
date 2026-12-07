@@ -228,7 +228,7 @@ func TestRenderGTSummaryShowsParkedClockAsZero(t *testing.T) {
 func TestOverviewFitsAllWidths(t *testing.T) {
 	gpus, _, _ := createSampleData()
 	for _, width := range []int{60, 70, 80, 90, 100, 110, 120, 130, 160, 200} {
-		out := RenderOverview(gpus, 0, "", width)
+		out := RenderOverview(gpus, 0, "", width, nil)
 		for _, line := range strings.Split(out, "\n") {
 			if lipgloss.Width(line) > width {
 				t.Errorf("width %d: overview line overflows (%d cols): %q",
@@ -246,7 +246,7 @@ func TestViewsWithoutSysfsData(t *testing.T) {
 		g.Stats.Sysfs = nil
 	}
 
-	if out := RenderOverview(gpus, 0, "", 130); !strings.Contains(out, "GPU") {
+	if out := RenderOverview(gpus, 0, "", 130, nil); !strings.Contains(out, "GPU") {
 		t.Error("overview broke without sysfs data")
 	}
 }
@@ -283,7 +283,7 @@ func TestOverviewLayoutIsStable(t *testing.T) {
 			g.Stats.MemoryUsedMiB = 4000 + float64(i)*2000
 			g.Stats.FanSpeedRPM = float64(i%4) * 900
 		}
-		got := shape(RenderOverview(gpus, 0, "", 130))
+		got := shape(RenderOverview(gpus, 0, "", 130, nil))
 		if i == 0 {
 			first = got
 			continue
@@ -307,7 +307,7 @@ func TestOverviewValuesAlignUnderHeaders(t *testing.T) {
 	gpus[0].Stats.PowerW = 9
 	gpus[1].Stats.PowerW = 275
 
-	out := stripANSIViews(RenderOverview(gpus, 0, "", 150))
+	out := stripANSIViews(RenderOverview(gpus, 0, "", 150, nil))
 
 	var headerRow string
 	var dataRows []string
@@ -409,7 +409,7 @@ func TestOverviewColumnsAreSpaced(t *testing.T) {
 	gpus[0].Stats.MemoryTempC = 105
 	gpus[0].Stats.FanSpeedRPM = 4500
 
-	out := stripANSIViews(RenderOverview(gpus, 0, "", 170))
+	out := stripANSIViews(RenderOverview(gpus, 0, "", 170, nil))
 	for _, line := range strings.Split(out, "\n") {
 		if !strings.Contains(line, "/275") {
 			continue

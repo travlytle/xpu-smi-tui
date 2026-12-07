@@ -17,10 +17,6 @@ type SystemFan struct {
 	History []float64
 }
 
-// Fans are the system's own fans, set by the model before each render;
-// empty when the machine reports none, and then nothing is drawn.
-var Fans []SystemFan
-
 // fanColor gives each system fan its own colour from the card palette.
 func fanColor(i int) lipgloss.Style {
 	return lipgloss.NewStyle().Bold(true).Foreground(styles.GPUColor(i))
@@ -28,12 +24,12 @@ func fanColor(i int) lipgloss.Style {
 
 // renderSystemFansLine is Overview's strip: each fan's name, rpm, duty and
 // who sets it, packed to the width.
-func renderSystemFansLine(inner int) string {
-	if len(Fans) == 0 {
+func renderSystemFansLine(fans []SystemFan, inner int) string {
+	if len(fans) == 0 {
 		return ""
 	}
 	var entries []string
-	for _, f := range Fans {
+	for _, f := range fans {
 		rpm := styles.RegularText.Render(fmt.Sprintf("%.0f rpm", f.RPM))
 		if f.RPM <= 0 && f.DutyPct > 0 {
 			rpm = lipgloss.NewStyle().Foreground(styles.ColorDanger).Bold(true).Render("0 rpm") // driven but not turning
@@ -85,9 +81,9 @@ func packEntries(entries []string, width int) []string {
 // window, as lines on one scale, or a small graph per fan in the per-card
 // style. It sits after the temperatures, so case fans can be read against
 // the heat they answer to.
-func renderSystemFansChart(boxWidth int, perCard bool) string {
+func renderSystemFansChart(fans []SystemFan, boxWidth int, perCard bool) string {
 	var hist [][]float64
-	for _, f := range Fans {
+	for _, f := range fans {
 		hist = append(hist, f.History)
 	}
 	top := fanScale(hist...)
@@ -97,8 +93,8 @@ func renderSystemFansChart(boxWidth int, perCard bool) string {
 	}
 	if !perCard {
 		zero := 0.0
-		series := make([]components.SeriesData, len(Fans))
-		for i, f := range Fans {
+		series := make([]components.SeriesData, len(fans))
+		for i, f := range fans {
 			series[i] = components.SeriesData{Label: f.Label, Values: f.History, Color: styles.GPUColor(i)}
 		}
 		return components.RenderMultiTimeSeriesChart(components.MultiChartOptions{
@@ -108,14 +104,14 @@ func renderSystemFansChart(boxWidth int, perCard bool) string {
 	}
 	inner := chartW - styles.CardStyle.GetHorizontalFrameSize()
 	labelW := 0
-	for _, f := range Fans {
+	for _, f := range fans {
 		labelW = max(labelW, lipgloss.Width(f.Label))
 	}
 	const valueW = 10
 	graphW := max(inner-labelW-valueW-2, 10)
 	lines := []string{components.FitHeader(styles.BoldText.Render("System Fans"),
 		styles.MutedText.Render(fmt.Sprintf("0–%s RPM", trimFloat(top))), inner)}
-	for i, f := range Fans {
+	for i, f := range fans {
 		graph := components.RenderMiniGraph(f.History, 0, top, graphW, 1, 0, styles.Heat)
 		g := ""
 		if len(graph) > 0 {

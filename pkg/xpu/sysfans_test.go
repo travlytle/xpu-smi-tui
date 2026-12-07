@@ -34,11 +34,7 @@ func TestSystemFansReadsBoardFansWithLabels(t *testing.T) {
 	write("hwmon/hwmon4/fan1_input", "1100")
 	write("sensors.d/board.conf", "chip \"nct6795-isa-*\"\n\tlabel fan1 \"CPU pump\"  # cooler\n    ignore fan3\n")
 
-	hwmonRoot = filepath.Join(root, "hwmon")
-	sensorsConfigs = []string{filepath.Join(root, "sensors.d/*")}
-	defer func() { hwmonRoot, sensorsConfigs = "/sys/class/hwmon", []string{"/etc/sensors3.conf", "/etc/sensors.d/*"} }()
-
-	sf := NewSystemFans()
+	sf := newSystemFans(filepath.Join(root, "hwmon"), []string{filepath.Join(root, "sensors.d/*")})
 	fans := sf.Read()
 	if len(fans) != 2 {
 		t.Fatalf("got %d fans, want 2: %+v", len(fans), fans)

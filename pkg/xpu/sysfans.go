@@ -23,31 +23,38 @@ type SystemFan struct {
 // shown per card already.
 var gpuHwmon = map[string]bool{"xe": true, "i915": true, "amdgpu": true, "radeon": true, "nouveau": true}
 
-// Paths are vars so tests can point them at fixtures.
-var (
-	hwmonRoot      = "/sys/class/hwmon"
-	sensorsConfigs = []string{"/etc/sensors3.conf", "/etc/sensors.d/*"}
-)
+const defaultHwmonRoot = "/sys/class/hwmon"
+
+var defaultSensorsConfigs = []string{"/etc/sensors3.conf", "/etc/sensors.d/*"}
 
 // SystemFans reads every non-GPU fan that hwmon reports. A header with
 // nothing plugged in reads 0 rpm and no pwm; it is left out. Labels come from
 // the chip when it has them (few do), then from lm-sensors' config ("label
 // fan1 ..."), so names set up for `sensors` carry over.
 type SystemFans struct {
-	labels map[string]map[string]string // chip prefix -> sensor -> label
-	seen   map[string]bool              // fans shown once stay, even at 0 rpm
+	hwmonRoot string
+	labels    map[string]map[string]string // chip prefix -> sensor -> label
+	seen      map[string]bool              // fans shown once stay, even at 0 rpm
 }
 
 // NewSystemFans loads the lm-sensors labels once.
 func NewSystemFans() *SystemFans {
-	return &SystemFans{labels: loadSensorsLabels(sensorsConfigs), seen: map[string]bool{}}
+	return newSystemFans(defaultHwmonRoot, defaultSensorsConfigs)
+}
+
+func newSystemFans(hwmonRoot string, configs []string) *SystemFans {
+	return &SystemFans{
+		hwmonRoot: hwmonRoot,
+		labels:    loadSensorsLabels(configs),
+		seen:      map[string]bool{},
+	}
 }
 
 var fanInput = regexp.MustCompile(`^fan(\d+)_input$`)
 
 // Read returns the fans in a stable order: by chip, then sensor number.
 func (s *SystemFans) Read() []SystemFan {
-	dirs, _ := filepath.Glob(filepath.Join(hwmonRoot, "hwmon*"))
+	dirs, _ := filepath.Glob(filepath.Join(s.hwmonRoot, "hwmon*"))
 	sort.Slice(dirs, func(i, j int) bool { return chipName(dirs[i]) < chipName(dirs[j]) })
 	var fans []SystemFan
 	for _, dir := range dirs {
